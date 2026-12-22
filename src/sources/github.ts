@@ -63,8 +63,8 @@ export const githubKind: SourceKind<GithubConfig> = {
       hint: { zh: '每行一个，或逗号分隔；支持 * 与 **，例如 docs/*、src/**、README.md。留空表示任何路径都不允许自动合并。', en: 'One per line, or comma separated; `*` and `**` are supported, such as docs/*, src/**, README.md. Empty allows no path to auto-merge.' } },
     { key: 'autoMergeMaxFiles', type: 'number', advanced: true, min: 1, max: 200, label: { zh: '自动合并的文件数上限', en: 'Files an auto-merge may change' },
       hint: { zh: '超过这个数量的改动，即使路径都符合也不允许自动合并。', en: 'A change touching more files than this may not auto-merge, even when every path is allowed.' } },
-    { key: 'watchMergedMinutes', type: 'number', advanced: true, min: 0, max: 240, label: { zh: '合併後觀察期（分鐘）', en: 'Watch the default branch after a merge (minutes)' },
-      hint: { zh: '合併後這段時間內追蹤該合併 commit 的檢查；失敗時會發出一個「回退這個合併」的請求，由平常的流程評估並開回退 PR。0 表示不觀察。', en: 'For this long after a merge, the checks of the merge commit are watched; a failure asks for a revert through the ordinary pipeline, which assesses it and opens the revert pull request. 0 watches nothing.' } },
+    { key: 'watchMergedMinutes', type: 'number', advanced: true, min: 0, max: 240, label: { zh: '合并后观察期（分钟）', en: 'Watch the default branch after a merge (minutes)' },
+      hint: { zh: '合并后这段时间内追踪该合并 commit 的检查；失败时会发出一个「回退这个合并」的请求，由平常的流程评估并开回退 PR。0 表示不观察。', en: 'For this long after a merge, the checks of the merge commit are watched; a failure asks for a revert through the ordinary pipeline, which assesses it and opens the revert pull request. 0 watches nothing.' } },
     { key: 'observeCi', type: 'switch', label: { zh: '接收默认分支的 CI', en: 'Receive the default branch\'s CI' },
       hint: { zh: '打开后，默认分支的 CI 失败和恢复会收到，由策略的接收表决定是否成为候选。', en: 'Failures of the default branch\'s CI, and its recovery, are received, and the Policy\'s admission table decides whether they become candidates.' } }],
   // What the Source observes across the repository it receives in full; elsewhere, only what addresses the agent.
@@ -480,8 +480,8 @@ async function pollMerged(ctx: SourceContext, round: Round): Promise<void> {
     const known = !!baseSnapshot && baseSnapshot.checks.length + (baseSnapshot.statuses?.length ?? 0) > 0
     const before = baseSnapshot ? ciFailures(baseSnapshot) : []
     const regression = known && JSON.stringify(before) !== JSON.stringify(failures)
-    const verdict = regression ? { zh: '失敗', en: 'failed' } : known ? { zh: '原本就失敗', en: 'already failing' } : { zh: '無法判定', en: 'unknown' }
-    ctx.threads.describe(`github:${number}`, { facts: { mergedCi: { label: { zh: '合併後 CI', en: 'CI after merge' }, value: verdict, problem: true } } })
+    const verdict = regression ? { zh: '失败', en: 'failed' } : known ? { zh: '原本就失败', en: 'already failing' } : { zh: '无法判定', en: 'unknown' }
+    ctx.threads.describe(`github:${number}`, { facts: { mergedCi: { label: { zh: '合并后 CI', en: 'CI after merge' }, value: verdict, problem: true } } })
     // With no checks on the parent commit there is nothing to compare against, so report it and leave the decision to a person.
     if (!regression) continue
     await ctx.receive(revertTrigger({ number, html_url: `https://github.com/${ctx.deployment.repository}/pull/${number}`,
@@ -498,7 +498,7 @@ async function pollMergeable(ctx: SourceContext, round: Round, number: number, p
   const previous = ctx.state.get(KV.github.mergeable(number))
   const conflict = pr.mergeable === false
   const fact = (value: 'conflict' | 'yes') => ctx.threads.describe(`github:${number}`,
-    { facts: { mergeable: { label: { zh: '可合併', en: 'Mergeable' }, value: value === 'conflict' ? { zh: '衝突', en: 'conflict' } : { zh: '是', en: 'yes' } } } })
+    { facts: { mergeable: { label: { zh: '可合并', en: 'Mergeable' }, value: value === 'conflict' ? { zh: '冲突', en: 'conflict' } : { zh: '是', en: 'yes' } } } })
   if (!conflict) {
     if (previous?.conflict) { ctx.state.set(KV.github.mergeable(number), { sha: pr.head.sha, conflict: false }); fact('yes') }
     return

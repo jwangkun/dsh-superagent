@@ -372,7 +372,7 @@ describe('github source', () => {
     expect(ciFact(counts)).toEqual({ label: { zh: 'CI 失败', en: 'CI failed' }, value: '2', problem: true })
     expect(ciFact({ total: 2, failed: 0, running: 1 })).toEqual({ label: { zh: 'CI 进行中', en: 'CI running' }, value: '1' })
     expect(ciFact({ total: 2, failed: 0, running: 0 })).toEqual({ label: 'CI', value: { zh: '通过', en: 'passed' } })
-    expect(ciFact({ total: 0, failed: 0, running: 0 })).toEqual({ label: 'CI', value: { zh: '未設定', en: 'none' } })
+    expect(ciFact({ total: 0, failed: 0, running: 0 })).toEqual({ label: 'CI', value: { zh: '未设置', en: 'none' } })
   })
   it('starts a review comment\'s text with its file, line and diff lines, and keeps them and the comment it answers', () => {
     const comment: GithubComment = { id: 5, body: 'Use the theme token', user: { login: 'carol', type: 'User' }, path: 'src/render.ts', line: 43,

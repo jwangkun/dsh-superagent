@@ -45,7 +45,7 @@ export function ciFailures(snapshot: CiSnapshot): string[] {
 }
 export function ciFact(counts: { total: number; failed: number; running: number }): ThreadFact {
   // No checks configured is not the same as passing: a repository without workflows must not look green.
-  if (!counts.total) return { label: 'CI', value: { zh: '未設定', en: 'none' } }
+  if (!counts.total) return { label: 'CI', value: { zh: '未设置', en: 'none' } }
   if (counts.failed) return { label: { zh: 'CI 失败', en: 'CI failed' }, value: String(counts.failed), problem: true }
   if (counts.running) return { label: { zh: 'CI 进行中', en: 'CI running' }, value: String(counts.running) }
   return { label: 'CI', value: { zh: '通过', en: 'passed' } }
