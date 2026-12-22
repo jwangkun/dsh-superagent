@@ -19,6 +19,7 @@ dsh-superagent is a DSH bundle: `dsh plugin` installs it into one profile, next 
 - [DeepSeek Harness](https://www.deepseek.com/en/harness/) 0.3.0-rc.4 or later in the 0.3.x line. The desktop app 0.3.0-rc.4 is known to work.
 - `gh` 2.48 or later and `git` 2.32 or later on `PATH`: the GitHub Source calls `gh`, and ticket checkouts use `git`.
 - Optional, only for the Feishu Source: `lark-cli` and a Feishu or Lark app with a bot.
+- Optional, only for the Jira Source: a Jira API token or PAT in the environment variable its settings name (`JIRA_TOKEN` by default).
 
 Node.js 22.19+ or 24+ is needed only when you build from source; the release tarball ships the built `lib/`.
 
@@ -88,6 +89,7 @@ Read the numbered documents in order; each builds only on the ones before it.
 - [006 Deployment](docs/006-deployment.md): manual setup, configuration, upgrades and troubleshooting
 - [007 Architecture](docs/007-architecture.md)
 - [008 Cookbook](docs/008-cookbook.md): adding a Source
+- [009 Kylin workflow](docs/009-kylin-autodev.md): 融合 Kylin 无人值守自动研发流水线——主动抓单（Jira 指派工单，无需 @）、认领即评论、完成回写与状态流转（中文）
 
 ## Fork notes / 本分支说明
 

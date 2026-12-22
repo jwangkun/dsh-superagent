@@ -58,4 +58,11 @@ export const KV = {
   feishu: { chats: record<Record<string, boolean>>('feishu-chats'), history: family<string, [chat: string]>('feishu-history:'),
     topics: family<Record<string, string>, [chat: string]>('feishu-history-threads:'),
     seen: family<string[], [thread: string]>('thread-seen:'), initialized: family<boolean, [thread: string]>('thread-initialized:') },
+  /**
+   * Jira Source: per-issue seen record (the updated stamp that gates the intake Trigger), the comment cursor of each
+   * followed issue, and the one-time mirror of claim comments and completion transitions, by ticket and issue.
+   */
+  jira: { issues: family<{ updated: string }, [issue: string]>('jira-issues:'),
+    comments: family<string, [issue: string]>('jira-comments:'),
+    claimed: record<Record<string, string>>('jira-claimed'), done: record<Record<string, string>>('jira-done') },
 }

@@ -1,9 +1,10 @@
 /** Registry of installed Source kinds, their configured instances, and the Engine's SourceScope implementation. */
-import type { ChannelRef, OutboundMessage, ScopeResult, SourceScope, Trigger } from '../core/index.ts'
+import type { ChannelRef, OutboundMessage, ScopeResult, SourceScope, Ticket, Trigger } from '../core/index.ts'
 import type { Commands } from '../infra/commands.ts'
 import { HealthBoard, type HealthEntry } from '../infra/health.ts'
 import { AdmissionTableSchema, type Settings } from '../policy.ts'
 import type { ChannelLink, ChannelLinks, SourceInstance, SourceKind, TriggerContext, VariableSpec } from './kind.ts'
+import type { Deployment } from '../deployment.ts'
 
 
 /**
@@ -95,7 +96,12 @@ export class SourceRegistry implements SourceScope {
   async send(message: OutboundMessage, commands: Commands): Promise<'sent' | 'gone' | 'waiting'> {
     const kind = this.kinds.get(message.channel.source)
     if (!kind) return 'waiting'
-    return kind.channel ? kind.channel.send({ commands }, message) : 'gone'
+    const config = this.resolve(kind, this.settings().sources[kind.kind]).config
+    return kind.channel ? kind.channel.send({ commands, config }, message) : 'gone'
+  }
+  /** Collects the end notices of every registered kind for one ended ticket, in registration order. */
+  endNotices(ticket: Ticket, request: string, deployment: Deployment): OutboundMessage[] {
+    return [...this.kinds.values()].flatMap(kind => kind.endNotice?.(ticket, request, deployment) ?? [])
   }
   link(channel: ChannelRef, links: ChannelLinks): ChannelLink {
     const link = this.kinds.get(channel.source)?.channel?.link(channel.address, links)

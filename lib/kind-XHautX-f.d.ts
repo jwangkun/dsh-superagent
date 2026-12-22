@@ -396,6 +396,8 @@ declare class SourceRegistry implements SourceScope {
    * `'gone'` when the target (or a kind without channels) can never receive it.
    */
   send(message: OutboundMessage, commands: Commands): Promise<'sent' | 'gone' | 'waiting'>;
+  /** Collects the end notices of every registered kind for one ended ticket, in registration order. */
+  endNotices(ticket: Ticket, request: string, deployment: Deployment): OutboundMessage[];
   link(channel: ChannelRef, links: ChannelLinks): ChannelLink;
   find(query: string): {
     threads: string[];
@@ -843,9 +845,12 @@ interface SourceChannel<C> {
   allowed?(address: Record<string, string>, config: C): boolean;
   /**
    * Sends a message idempotently by ID; returns `'gone'` when the target conversation no longer accepts replies.
+   * `config` is the kind's current instance configuration, so an adapter reads the site or account it sends as from it.
    * @throws when delivery failed but may succeed on a later retry.
    */
-  send(host: Pick<SourceContext, 'commands'>, message: OutboundMessage): Promise<'sent' | 'gone'>;
+  send(host: Pick<SourceContext, 'commands'> & {
+    config: C;
+  }, message: OutboundMessage): Promise<'sent' | 'gone'>;
   /** Returns the URL and label for `address`; `url` is empty when `links` lack the required deployment info. */
   link(address: Record<string, string>, links: ChannelLinks): ChannelLink;
 }
@@ -935,6 +940,8 @@ interface SourceKind<C extends Record<string, unknown> = Record<string, unknown>
     variables: readonly VariableSpec[];
     values(input: EnvironmentInput<C>): Record<string, string>;
   };
+  /** Outbound notices a kind queues on the ticket's own channels when its work ends, such as a tracker's write-back comment. */
+  endNotice?(ticket: Ticket, request: string, deployment: Deployment): OutboundMessage[];
 }
 interface SourceInstance<C extends Record<string, unknown> = Record<string, unknown>> {
   id: string;

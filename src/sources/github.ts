@@ -9,7 +9,7 @@ import { branchCiTrigger, ciTrigger, commentTrigger, CommentSchema, conflictTrig
   from './github-trigger.ts'
 import { githubLink, sendGithub } from './github-channel.ts'
 import type { GithubComment, PullRef } from './github-trigger.ts'
-import { observePull, pullsOf, readPull, enforceAutoMerge, type Pull } from './github-pull.ts'
+import { observePull, pullEndNotices, pullsOf, readPull, enforceAutoMerge, type Pull } from './github-pull.ts'
 import { health, sourceContext, type Health, type SourceContext } from './host.ts'
 import { KV } from '../kv.ts'
 import { cursorAt, pause, POLL_HORIZON_MS, pollThreads as pollEach } from './poll.ts'
@@ -118,6 +118,8 @@ export const githubKind: SourceKind<GithubConfig> = {
   facts: (deployment): Record<string, Localized | string> => deployment ? {
     cli: { zh: `当前账号 @${deployment.github.login}`, en: `Current account @${deployment.github.login}` },
   } : {},
+  /** The PR merge or closure notice goes to the ticket's IM channels only; GitHub timelines already show it. */
+  endNotice: (ticket, request, deployment) => pullEndNotices(ticket, request, deployment.repository),
 }
 export const name = 'dsh-superagent-github'
 export const inject = ['orchestrator']
