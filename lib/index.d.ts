@@ -1,4 +1,4 @@
-import { $ as settled, A as MandateBasis, B as TicketEndBy, C as Decision, D as Follow, E as Execution, F as Thread, G as followupOwners, H as TicketOutcome, I as ThreadFact, J as latestReport, K as isoTime, L as ThreadFacts, M as ReportState, N as Strength, O as FollowupRecords, P as Text, Q as runningAssignment, R as ThreadRef, S as ChannelRef, T as Evaluation, U as Trigger, V as TicketInput, W as TriggerDisposition, X as reached, Y as liveTicket, Z as readUntil, _ as ActorRef, a as DomainEvent, at as ReasonCode, b as AssignmentState, c as GateResult, ct as Config, d as Policy, et as threadKey, f as ReplyStatus, g as AcceptMode, h as SourceScope, i as Candidate, it as Reason, j as PolicyEffect, k as Mandate, l as OutboundMessage, lt as Deployment, m as ScopeResult, n as AssessmentOutcome, nt as waitsForPerson, o as DomainEvents, ot as reasonText, p as Repositories, q as latestAssignment, r as Assessor, rt as REASONS, s as Executor, st as said, t as ReceiveResult, tt as ticketOutcome, u as Outbox, ut as DeploymentConfig, v as AdmissionCell, w as DecisionKind, x as Attention, y as Assignment, z as Ticket } from "./intake-DlEkHhs0.js";
+import { $ as settled, A as MandateBasis, B as TicketEndBy, C as Decision, D as Follow, E as Execution, F as Thread, G as followupOwners, H as TicketOutcome, I as ThreadFact, J as latestReport, K as isoTime, L as ThreadFacts, M as ReportState, N as Strength, O as FollowupRecords, P as Text, Q as runningAssignment, R as ThreadRef, S as ChannelRef, T as Evaluation, U as Trigger, V as TicketInput, W as TriggerDisposition, X as reached, Y as liveTicket, Z as readUntil, _ as ActorRef, a as DomainEvent, at as ReasonCode, b as AssignmentState, c as GateResult, ct as Config, d as Policy, et as threadKey, f as ReplyStatus, g as AcceptMode, h as SourceScope, i as Candidate, it as Reason, j as PolicyEffect, k as Mandate, l as OutboundMessage, lt as Deployment, m as ScopeResult, n as AssessmentOutcome, nt as waitsForPerson, o as DomainEvents, ot as reasonText, p as Repositories, q as latestAssignment, r as Assessor, rt as REASONS, s as Executor, st as said, t as ReceiveResult, tt as ticketOutcome, u as Outbox, ut as DeploymentConfig, v as AdmissionCell, w as DecisionKind, x as Attention, y as Assignment, z as Ticket } from "./intake-BnR6S6j8.js";
 import { Context } from "@deepseek-ai/cordis";
 interface EngineOptions {
   repo: Repositories;
@@ -11,6 +11,8 @@ interface EngineOptions {
   prepareTicket?: (ticket: Ticket, outcome: Extract<AssessmentOutcome, {
     kind: 'accept';
   }>) => Ticket;
+  /** How many times a failed Assignment is retried on its own before the ticket waits for a person; 0 retries none. */
+  maxRetries?: () => number;
   now?: () => string;
   emit?: (event: DomainEvent) => void;
 }
@@ -156,6 +158,17 @@ declare class Engine {
    */
   retryTicket(ticketId: string): Ticket;
   /**
+   * Replaces a Ticket whose work keeps failing with smaller Tickets that keep its Mandate; the Ticket ends as `dropped`.
+   * @throws UserError when the ticket is unknown, has ended, or `parts` names fewer than two.
+   */
+  splitTicket(ticketId: string, parts: readonly {
+    title: string;
+    scope: string;
+    name?: string;
+    note?: string;
+    dependsOn?: number[];
+  }[], reason?: string): string[];
+  /**
    * The Executor's fact that an Assignment runs; the Inputs that wait for it go out.
    * @throws UserError when the ticket is unknown.
    */
@@ -209,6 +222,17 @@ declare class Engine {
    * answer, or a question or answer that names a message that is not a person's or did not reach the ticket.
    */
   report(ticketId: string, report: WorkerReport): Ticket;
+  /** Retries used per Ticket in this process; a restart forgets them, which at worst gives a ticket one more attempt. */
+  private readonly retries;
+  /**
+   * A `failed` report is retried on its own while `maxRetries` allows it: the worker keeps its Session, so the next attempt
+   * starts from what already went wrong instead of repeating it blind. A `blocked` report asks a person something and is left
+   * alone, and once the retries are used up the ticket waits for a person exactly as before.
+   *
+   * The count lives here rather than on the Ticket because a failed report can arrive after its retry created the next
+   * Assignment, so the number of Assignments is not the number of failures.
+   */
+  private retryFailed;
   /**
    * Handles an assignment that was running when the host stopped: restarts it with a recovery note unless its latest report is
    * `waiting`, `ready`, `blocked`, or `failed` and no Input reached its worker after that report, in which case it keeps its
@@ -226,7 +250,7 @@ type EngineForSources = Pick<Engine, 'receive' | 'bindThread' | 'threadClosed'>;
 /** What the main Session asks of the Engine. */
 type EngineForMainSession = Pick<Engine, 'candidate' | 'candidateDelivered' | 'decide' | 'attach' | 'reply' | 'requestStatus' | 'note'>;
 /** What people ask of the Engine, through the panel or the main Session. */
-type EngineForPeople = Pick<Engine, 'stopTicket' | 'retryTicket' | 'reevaluate' | 'unsubscribe' | 'dismiss'>;
+type EngineForPeople = Pick<Engine, 'stopTicket' | 'retryTicket' | 'splitTicket' | 'reevaluate' | 'unsubscribe' | 'dismiss'>;
 /** What Settings tells the Engine. */
 type EngineForSettings = Pick<Engine, 'policyChanged'>;
 /** What the Executor tells the Engine, and what its workers ask of it. */

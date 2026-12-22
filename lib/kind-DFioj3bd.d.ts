@@ -1,4 +1,4 @@
-import { F as Thread, I as ThreadFact, R as ThreadRef, S as ChannelRef, U as Trigger, h as SourceScope, l as OutboundMessage, lt as Deployment, m as ScopeResult, t as ReceiveResult, v as AdmissionCell, z as Ticket } from "./intake-DlEkHhs0.js";
+import { F as Thread, I as ThreadFact, R as ThreadRef, S as ChannelRef, U as Trigger, h as SourceScope, l as OutboundMessage, lt as Deployment, m as ScopeResult, t as ReceiveResult, v as AdmissionCell, z as Ticket } from "./intake-BnR6S6j8.js";
 import { Context } from "@deepseek-ai/cordis";
 import { z } from "zod";
 import { DatabaseSync } from "node:sqlite";
@@ -107,6 +107,7 @@ declare const SettingsSchema: z.ZodObject<{
       reasoningEffort: z.ZodOptional<z.ZodString>;
     }, z.core.$strict>>>;
     maxWorkers: z.ZodDefault<z.ZodNumber>;
+    maxRetries: z.ZodDefault<z.ZodNumber>;
     directory: z.ZodDefault<z.ZodString>;
     prepare: z.ZodDefault<z.ZodString>;
     blockedCommands: z.ZodDefault<z.ZodArray<z.ZodString>>;
@@ -171,6 +172,7 @@ declare class SourceRegistry implements SourceScope {
         reasoningEffort?: string | undefined;
       } | null;
       maxWorkers: number;
+      maxRetries: number;
       directory: string;
       prepare: string;
       blockedCommands: string[];
@@ -216,6 +218,7 @@ declare class SourceRegistry implements SourceScope {
         reasoningEffort?: string | undefined;
       } | null;
       maxWorkers: number;
+      maxRetries: number;
       directory: string;
       prepare: string;
       blockedCommands: string[];
@@ -273,6 +276,7 @@ declare class SourceRegistry implements SourceScope {
         reasoningEffort?: string | undefined;
       } | null;
       maxWorkers: number;
+      maxRetries: number;
       directory: string;
       prepare: string;
       blockedCommands: string[];
@@ -325,6 +329,7 @@ declare class SourceRegistry implements SourceScope {
         reasoningEffort?: string | undefined;
       } | null;
       maxWorkers: number;
+      maxRetries: number;
       directory: string;
       prepare: string;
       blockedCommands: string[];
@@ -373,6 +378,7 @@ declare class SourceRegistry implements SourceScope {
         reasoningEffort?: string | undefined;
       } | null;
       maxWorkers: number;
+      maxRetries: number;
       directory: string;
       prepare: string;
       blockedCommands: string[];
@@ -434,6 +440,7 @@ declare class SourceRegistry implements SourceScope {
         reasoningEffort?: string | undefined;
       } | null;
       maxWorkers: number;
+      maxRetries: number;
       directory: string;
       prepare: string;
       blockedCommands: string[];
@@ -480,6 +487,7 @@ declare class SourceRegistry implements SourceScope {
         reasoningEffort?: string | undefined;
       } | null;
       maxWorkers: number;
+      maxRetries: number;
       directory: string;
       prepare: string;
       blockedCommands: string[];
@@ -542,6 +550,9 @@ declare const PullSchema: z.ZodObject<{
   merged_at: z.ZodOptional<z.ZodNullable<z.ZodString>>;
   closed_at: z.ZodOptional<z.ZodNullable<z.ZodString>>;
   auto_merge: z.ZodOptional<z.ZodUnknown>;
+  merge_commit_sha: z.ZodOptional<z.ZodNullable<z.ZodString>>;
+  mergeable: z.ZodOptional<z.ZodNullable<z.ZodBoolean>>;
+  mergeable_state: z.ZodOptional<z.ZodNullable<z.ZodString>>;
   head: z.ZodObject<{
     sha: z.ZodString;
     ref: z.ZodString;
@@ -602,6 +613,10 @@ declare const GithubConfigSchema: z.ZodObject<{
   observePulls: z.ZodDefault<z.ZodBoolean>;
   observeComments: z.ZodDefault<z.ZodBoolean>;
   observeCi: z.ZodDefault<z.ZodBoolean>;
+  autoMerge: z.ZodDefault<z.ZodBoolean>;
+  autoMergePaths: z.ZodDefault<z.ZodString>;
+  autoMergeMaxFiles: z.ZodDefault<z.ZodNumber>;
+  watchMergedMinutes: z.ZodDefault<z.ZodNumber>;
 }, z.core.$strict>;
 type GithubConfig = z.infer<typeof GithubConfigSchema>;
 declare const githubKind: SourceKind<GithubConfig>;

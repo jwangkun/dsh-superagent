@@ -460,6 +460,15 @@ interface Ticket {
     error: string;
     at: string;
   };
+  /**
+   * Tickets that must end before this one starts: a request split into parts that build on each other waits here, with no
+   * Assignment, until every one of them has ended. A dependency that no longer exists counts as ended.
+   */
+  dependsOn?: string[];
+  /** The Ticket this one was split from, so the parts read as one piece of work. */
+  parent?: string;
+  /** Every Ticket of the split request this one belongs to, so the group can be reported once when all of them ended. */
+  siblings?: string[];
 }
 /**
  * A Thread a ticket follows, by its key: `own` when the ticket opened it, such as its own pull request, and when and how it
@@ -569,6 +578,23 @@ type AssessmentOutcome = {
   audit?: Record<string, unknown>;
   name?: string;
   note?: string;
+  /** Tickets that must end before this one starts, when one request is split into parts that build on each other. */
+  dependsOn?: string[];
+  /** The Ticket this one was split from, so the parts read as one piece of work. */
+  parent?: string;
+  /**
+   * The parts of one request that is too large for a single Ticket, created instead of `title`/`scope`. A part's
+   * `dependsOn` indexes the parts before it, which become its Tickets' ids.
+   */
+  parts?: {
+    title: string;
+    scope: string;
+    note?: string;
+    name?: string;
+    dependsOn?: number[];
+  }[];
+  /** Every Ticket the split produced, recorded on each part so the group can be reported once. */
+  siblings?: string[];
 } | {
   kind: 'stop';
   ticketId: string;
@@ -640,6 +666,20 @@ interface DomainEvents {
   'ticket.resumed': {
     ticketId: string;
     triggerId: string;
+  };
+  /** A part of a split request started because the last Ticket it built on ended. */
+  'ticket.released': {
+    ticketId: string;
+    after: string;
+  };
+  /** Every part of one split request has ended, so the main Session can report the group once instead of per part. */
+  'group.ended': {
+    decisionId: string;
+    parts: {
+      id: string;
+      title: string;
+      outcome: TicketOutcome;
+    }[];
   };
   'ticket.ended': {
     ticketId: string;
