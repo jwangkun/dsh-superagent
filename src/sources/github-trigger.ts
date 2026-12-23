@@ -102,6 +102,14 @@ export function issueTrigger(issue: Opened, agent: string): Trigger {
 export function pullTrigger(pull: Opened, agent: string): Trigger {
   return { ...issueTrigger(pull, agent), meta: { number: pull.number, isPr: true, prAuthor: pull.user.login, kind: 'pull' } }
 }
+
+/**
+ * Builds the trigger of an issue assigned to the agent that no one mentioned it in: proactive intake without a mention.
+ * The ID is the same as `issueTrigger`'s, so an issue that arrives through notifications too is stored once.
+ */
+export function assignedIssueTrigger(issue: Opened, agent: string): Trigger {
+  return { ...issueTrigger(issue, agent), meta: { number: issue.number, isPr: false, kind: 'issue', assigned: true } }
+}
 /** Builds a trigger for a default-branch CI transition; default-branch CI has no person to reply to, so it has no `channel`. */
 export function branchCiTrigger(branch: string, sha: string, revision: number, summary: string, url: string): Trigger {
   return { id: key('github-ci', `branch:${branch}`, String(revision)), source: SOURCE,

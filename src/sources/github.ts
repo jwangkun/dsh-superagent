@@ -5,7 +5,7 @@ import { sameName } from '../infra/text.ts'
 import { GithubAccountsSchema } from '../deployment.ts'
 import { CliError, validItems, type Tally } from '../infra/commands.ts'
 import { ciCounts, ciFact, ciFailures, ciSummary, githubThreadContext, pullChecks } from './github-read.ts'
-import { branchCiTrigger, ciTrigger, commentTrigger, CommentSchema, conflictTrigger, githubAddress, issueTrigger, IssueSchema, pullTrigger, revertTrigger, selfRequest, SOURCE }
+import { assignedIssueTrigger, branchCiTrigger, ciTrigger, commentTrigger, CommentSchema, conflictTrigger, githubAddress, issueTrigger, IssueSchema, pullTrigger, revertTrigger, selfRequest, SOURCE }
   from './github-trigger.ts'
 import { githubLink, sendGithub } from './github-channel.ts'
 import type { GithubComment, PullRef } from './github-trigger.ts'
@@ -26,6 +26,8 @@ const GithubConfigSchema = GithubAccountsSchema.extend({ pollSeconds: z.number()
   failuresBeforeError: z.number().int().min(1).max(20).default(3),
   observeIssues: z.boolean().default(false), observePulls: z.boolean().default(false), observeComments: z.boolean().default(false),
   observeCi: z.boolean().default(false),
+  // Proactive intake without a mention: the repository's open issues assigned to the agent account.
+  watchAssigned: z.boolean().default(false),
   // Auto-merge is the Executor's request; these decide whether the Source lets it stand.
   autoMerge: z.boolean().default(false), autoMergePaths: z.string().default(''), autoMergeMaxFiles: z.number().int().min(1).max(200).default(20),
   // Minutes after a merge during which the default branch's checks are watched for a break; 0 watches nothing.
@@ -57,6 +59,8 @@ export const githubKind: SourceKind<GithubConfig> = {
       hint: { zh: '打开后，没有 @ 智能体的新 PR 也会收到，由策略的接收表决定是否成为候选。', en: 'New pull requests that do not mention the agent are received too, and the Policy\'s admission table decides whether they become candidates.' } },
     { key: 'observeComments', type: 'switch', label: { zh: '接收仓库里的评论', en: 'Receive comments in the repository' },
       hint: { zh: '打开后，Issue 和 PR 上没有 @ 智能体的评论和代码评论也会收到，由策略的接收表决定是否成为候选。', en: 'Comments and review comments on Issues and PRs that do not mention the agent are received too, and the Policy\'s admission table decides whether they become candidates.' } },
+    { key: 'watchAssigned', type: 'switch', label: { zh: '读取指派给智能体的工单', en: 'Watch issues assigned to the agent' },
+      hint: { zh: '打开后，指派给智能体账号且未关闭的 Issue 每轮读取一次，作为主动候选交给评估；由策略的接收表「指派给智能体」一行决定是否成为候选。@ 不再是唯一入口。', en: 'While on, the open Issues assigned to the agent account are read once per poll as proactive candidates for an assessment: the Policy\'s admission row Assigned to the agent decides candidacy. No mention is needed.' } },
     { key: 'autoMerge', type: 'switch', label: { zh: '允许自动合并', en: 'Allow auto-merge' },
       hint: { zh: '关掉时，执行器开的自动合并会被撤销。打开后仍要满足下面的路径清单与文件数上限，系统才会让它留下——执行器只能「请求」自动合并，留下与否由这里决定。', en: 'While off, any auto-merge an Executor enables is withdrawn. While on, it stands only if every changed file matches the path list and the change stays under the file limit: the Executor may request auto-merge, but this decides whether it stands.' } },
     { key: 'autoMergePaths', type: 'text', advanced: true, label: { zh: '可自动合并的路径', en: 'Paths that may auto-merge' },
@@ -69,6 +73,8 @@ export const githubKind: SourceKind<GithubConfig> = {
       hint: { zh: '打开后，默认分支的 CI 失败和恢复会收到，由策略的接收表决定是否成为候选。', en: 'Failures of the default branch\'s CI, and its recovery, are received, and the Policy\'s admission table decides whether they become candidates.' } }],
   // What the Source observes across the repository it receives in full; elsewhere, only what addresses the agent.
   scope: ({ meta }, config) => {
+    // Assigned issues are their own receiving row, so the admission table can treat proactive intake on its own.
+    if (meta.assigned === true) return { listened: true, observed: config.watchAssigned, row: 'assigned' }
     const row = scopeOf(meta)
     return { listened: true, observed: row !== undefined && config[OBSERVED[row]], ...row ? { row } : {} }
   },
@@ -96,6 +102,9 @@ export const githubKind: SourceKind<GithubConfig> = {
         cells: { listedUnaddressed: !!config[OBSERVED[id]], unlistedAddressed: true, unlistedUnaddressed: !!config[OBSERVED[id]] } })
       return [row('issues', { zh: '新 Issue', en: 'New Issues' }), row('pulls', { zh: '新 PR', en: 'New pull requests' }),
         row('comments', { zh: '评论', en: 'Comments' }),
+        { id: 'assigned', label: { zh: '指派给智能体', en: 'Assigned to the agent' },
+          note: config.watchAssigned ? { zh: '接收', en: 'Received' } : { zh: '不接收', en: 'Not received' },
+          cells: { listedUnaddressed: !!config.watchAssigned, unlistedAddressed: true, unlistedUnaddressed: !!config.watchAssigned } },
         // CI has no sender, so only the cell of a sender off the list who does not address the agent applies.
         { id: 'ci', label: { zh: '默认分支的 CI', en: 'Default branch CI' }, note: config.observeCi ? { zh: '接收', en: 'Received' } : { zh: '不接收', en: 'Not received' },
           cells: { listedUnaddressed: false, unlistedAddressed: false, unlistedUnaddressed: !!config.observeCi } }]
@@ -265,6 +274,38 @@ async function readStream(ctx: SourceContext, round: Round, id: string, path: st
   ctx.state.set(name, { since: next, started, ...etag && next === since ? { etag } : {} })
 }
 /** Polls default-branch CI checks, emitting a trigger only when the set of failing checks changes after the initial baseline. */
+/**
+ * Reads the repository's open issues assigned to the agent account through the search API, outside the repo-scoped path
+ * guard; each becomes an intake Trigger once, keyed like every Issue trigger so a notification about the same issue
+ * deduplicates. Switched off, the per-issue records are dropped so switching on starts from then, like the streams do.
+ */
+async function pollAssigned(ctx: SourceContext, round: Round): Promise<void> {
+  const config = ctx.config<GithubConfig>(SOURCE)
+  if (!config) return
+  if (!config.watchAssigned) {
+    for (const name of ctx.state.keys(KV.github.assigned as never)) {
+      const number = Number(name.slice(KV.github.assigned.prefix.length))
+      if (Number.isFinite(number)) ctx.state.set(KV.github.assigned(number), undefined)
+    }
+    return
+  }
+  if (stopped(ctx, round)) return
+  const { repository, github } = ctx.deployment
+  const q = encodeURIComponent(`repo:${repository} is:issue is:open assignee:${github.login}`)
+  const search = z.looseObject({ items: z.array(z.unknown()) }).parse(await ctx.commands.withSignal(round.signal)
+    .gh(['api', `search/issues?q=${q}&per_page=50&sort=created&order=asc`]))
+  const items = validItems(IssueSchema, search.items, round.tally)
+  for (const issue of items) {
+    if (stopped(ctx, round)) throw new Error('The GitHub Source stopped during the poll')
+    // The agent's own account may request work for itself: an assigned issue whose body starts with its mention.
+    if (sameName(issue.user.login, github.login) && !selfRequest(issue.body, github.login)) continue
+    if (ctx.state.get(KV.github.assigned(issue.number))) continue
+    await ctx.receive(assignedIssueTrigger(issue, github.login))
+    nameThread(ctx, issue.number, issue.title)
+    ctx.state.set(KV.github.assigned(issue.number), { updated: issue.updated_at ?? round.started })
+  }
+}
+
 async function pollBranchCi(ctx: SourceContext, round: Round): Promise<void> {
   const commands = ctx.commands.withSignal(round.signal)
   const { default_branch: branch } = await commands.api(z.looseObject({ default_branch: z.string() }), '')
@@ -298,6 +339,7 @@ export async function pollRound(ctx: SourceContext, signal?: AbortSignal): Promi
   const round = newRound(signal)
   const notified = await pollNotifications(ctx, round).then(value => ({ value }), (error: unknown) => ({ error }))
   await pollRepository(ctx, round)
+  await pollAssigned(ctx, round)
   await pollTicketPulls(ctx, signal, round)
   await pollMerged(ctx, round)
   await pollThreads(ctx, signal, round)
@@ -312,7 +354,8 @@ export async function pollRound(ctx: SourceContext, signal?: AbortSignal): Promi
   // Say what else is being read: a quiet "0 notifications" otherwise looks like nothing is being scanned at all.
   const config = ctx.config<GithubConfig>(SOURCE)
   const scans = [...config?.observeIssues ? ['issues'] : [], ...config?.observePulls ? ['pull requests'] : [],
-    ...config?.observeComments ? ['comments'] : [], ...config?.observeCi ? ['default-branch CI'] : []]
+    ...config?.observeComments ? ['comments'] : [], ...config?.watchAssigned ? ['assigned issues'] : [],
+    ...config?.observeCi ? ['default-branch CI'] : []]
   const scan = scans.length ? `; also reading ${scans.join(', ')}` : '; notifications only'
   ctx.report('github', { state: 'ready', detail: `${count} notifications${scan}; next poll ≥ ${interval}s${dropped}`, at: round.started })
   return interval

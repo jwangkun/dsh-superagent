@@ -474,6 +474,7 @@ describe('bots and events without a sender', () => {
     expect(sources.scope(github({ kind: 'issue', number: 3 }))).toEqual({ listened: true, observed: true, row: 'issues' })
     expect(sources.scope(github({ kind: 'pull', number: 4, isPr: true }))).toEqual({ listened: true, observed: false, row: 'pulls' })
     expect(sources.scope(github({ kind: 'inline', number: 4 }))).toEqual({ listened: true, observed: false, row: 'comments' })
+    expect(sources.scope(github({ kind: 'issue', number: 5, assigned: true }))).toEqual({ listened: true, observed: false, row: 'assigned' })
     expect(sources.scope(github({ ci: true, branch: 'main' }))).toEqual({ listened: true, observed: false, row: 'ci' })
     expect(sources.scope(github({ ci: true, number: 4 }))).toEqual({ listened: true, observed: false })
     const rows = githubKind.policy!.rows!({ observeIssues: true })
@@ -481,6 +482,7 @@ describe('bots and events without a sender', () => {
       ['issues', { listedUnaddressed: true, unlistedAddressed: true, unlistedUnaddressed: true }],
       ['pulls', { listedUnaddressed: false, unlistedAddressed: true, unlistedUnaddressed: false }],
       ['comments', { listedUnaddressed: false, unlistedAddressed: true, unlistedUnaddressed: false }],
+      ['assigned', { listedUnaddressed: false, unlistedAddressed: true, unlistedUnaddressed: false }],
       ['ci', { listedUnaddressed: false, unlistedAddressed: false, unlistedUnaddressed: false }]])
   })
 })

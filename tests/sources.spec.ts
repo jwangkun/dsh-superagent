@@ -5,7 +5,7 @@ import { backfillChat, consumerRetry, feishuKind, feishuTriggerId, feishuRef, fe
 import { KV } from '../src/kv.ts'
 import { apply as applyFeishu, pollThreads as pollFeishuThreads } from '../src/sources/feishu.ts'
 import { runFeishu } from '../src/sources/feishu-loops.ts'
-import { commentTrigger, githubAddress, githubChannel, issueTrigger, type GithubComment, type GithubIssue } from '../src/sources/github-trigger.ts'
+import { assignedIssueTrigger, commentTrigger, githubAddress, githubChannel, issueTrigger, type GithubComment, type GithubIssue } from '../src/sources/github-trigger.ts'
 import { claimPull, observePull, pullEndNotices, pullOf, ticketBranch, type Pull } from '../src/sources/github-pull.ts'
 import { ciCounts, ciFact, ciSummary } from '../src/sources/github-read.ts'
 import { apply as applyGithub, githubKind, pollFailure, pollRound } from '../src/sources/github.ts'
@@ -348,6 +348,47 @@ describe('github source', () => {
     const issue = (body: string) => issueTrigger({ number: 21, title: 't', body, user: { login: 'agent-bot', type: 'User' }, created_at: '2026-09-01T00:00:00Z', html_url: 'https://github.com/acme/widgets/issues/21' }, 'agent-bot')
     expect(issue('@agent-bot 把设置页的按钮文案改短')).toMatchObject({ human: true, addressed: 'mention' })
     expect(issue('A note about the settings page')).toMatchObject({ human: false })
+  })
+  it('marks an issue assigned to the agent as its own proactive receiving row, keyed like every Issue trigger', () => {
+    const assigned = { number: 22, title: 'Fix the export', body: 'The export button is broken.', user: { login: 'carol', type: 'User' },
+      created_at: '2026-09-01T00:00:00Z', updated_at: '2026-09-02T00:00:00Z', html_url: 'https://github.com/acme/widgets/issues/22' }
+    const trigger = assignedIssueTrigger(assigned as GithubIssue, 'agent-bot')
+    expect(trigger.id).toBe(issueTrigger(assigned as GithubIssue, 'agent-bot').id)
+    expect(trigger).toMatchObject({ actor: { id: 'carol' }, human: true, meta: { kind: 'issue', assigned: true } })
+    expect(trigger.addressed).toBeUndefined()
+    const h = host()
+    h.store.saveSettings(SettingsSchema.parse({ ...h.store.settings(),
+      sources: { ...h.store.settings().sources, github: { enabled: true, config: { repository: 'acme/widgets', cli: '/opt/agent gh', watchAssigned: true } } } }))
+    expect(h.sources.scope({ source: 'github', meta: { kind: 'issue', assigned: true } })).toEqual({ listened: true, observed: true, row: 'assigned' })
+    expect(h.sources.scope({ source: 'github', meta: { kind: 'issue' } })).toEqual({ listened: true, observed: false, row: 'issues' })
+  })
+  it('ingests the issues assigned to the agent once per issue and drops the records when switched off', async () => {
+    const h = host()
+    h.store.saveSettings(SettingsSchema.parse({ ...h.store.settings(),
+      sources: { ...h.store.settings().sources, github: { enabled: true, config: { repository: 'acme/widgets', cli: '/opt/agent gh', watchAssigned: true } } } }))
+    vi.spyOn(h.commands, 'run').mockImplementation(async (_program, args) => {
+      const path = args[1]!.replace(/^repos\/acme\/widgets\//, '').split('?')[0]!
+      if (path === 'notifications') return 'HTTP/2.0 200 OK\r\nX-Poll-Interval: 60\r\n\r\n[]'
+      if (path === 'search/issues') return JSON.stringify({ items: [{ id: 2200, number: 22, title: 'Fix the export', body: 'It is broken.',
+        user: { login: 'carol', type: 'User' }, state: 'open', created_at: '2026-09-01T00:00:00Z', updated_at: '2026-09-02T00:00:00Z',
+        html_url: 'https://github.com/acme/widgets/issues/22' }, { id: 2300, number: 23, title: 'Agent backlog', body: '@agent-bot 请处理',
+        user: { login: 'agent-bot', type: 'User' }, state: 'open', created_at: '2026-09-01T00:00:00Z', updated_at: '2026-09-02T00:00:00Z',
+        html_url: 'https://github.com/acme/widgets/issues/23' }] })
+      throw refused(404, 'Not Found')
+    })
+    await pollRound(h)
+    expect(await h.receive.mock.results[0]!.value).toBe('stored')
+    expect(h.receive.mock.calls[0]![0]!.meta).toMatchObject({ kind: 'issue', assigned: true })
+    // The agent's own assigned Issue that starts with the mention is its self-request; both carry the assigned row.
+    expect(h.receive).toHaveBeenCalledTimes(2)
+    expect(h.receive.mock.calls[1]![0]!).toMatchObject({ actor: { id: 'agent-bot' }, addressed: 'mention', meta: { assigned: true } })
+    expect(h.store.get(KV.github.assigned(22))).toMatchObject({ updated: '2026-09-02T00:00:00Z' })
+    await pollRound(h)
+    expect(h.receive).toHaveBeenCalledTimes(2)
+    h.store.saveSettings(SettingsSchema.parse({ ...h.store.settings(),
+      sources: { ...h.store.settings().sources, github: { enabled: true, config: { repository: 'acme/widgets', cli: '/opt/agent gh' } } } }))
+    await pollRound(h)
+    expect(h.store.get(KV.github.assigned(22))).toBeUndefined()
   })
   it('reads the address of an Issue, a PR or a review comment of the repository, and nothing else', () => {
     expect(githubAddress('https://api.github.com/repos/acme/widgets/pulls/9', 'acme/widgets')).toEqual({ number: 9, pr: true })
@@ -1038,7 +1079,7 @@ it('reports GitHub as failing only after the configured number of consecutive fa
   expect(pollFailure(2, 3, eof)).toBeUndefined()
   expect(pollFailure(3, 3, eof)).toEqual({ state: 'error', detail: '3 consecutive failed polls; last: Error: Get "https://api.github.com/x": EOF', code: 'pollFailures', values: { count: '3', error: 'Error: Get "https://api.github.com/x": EOF' } })
   expect(githubKind.schema.parse({})).toEqual({ repository: '', cli: '', pollSeconds: 60, failuresBeforeError: 3, observeIssues: false,
-    observePulls: false, observeComments: false, observeCi: false,
+    observePulls: false, observeComments: false, observeCi: false, watchAssigned: false,
     autoMerge: false, autoMergePaths: '', autoMergeMaxFiles: 20, watchMergedMinutes: 0 })
 })
 describe('feishu event consumer', () => {

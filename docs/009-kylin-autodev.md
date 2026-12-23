@@ -57,3 +57,21 @@ Kylin 的完成标准是「真实部署成功且线上验证通过」，不是�
 - Jira 的 `baseUrl` 只接受 `https://`；REST 路径按白名单校验，拒绝越界字符；
 - 404（工单已删）按永久失败处理（消息标记 dropped，不再重试）；其余失败按 Outbox 的退避重试；
 - 策略的接收表决定哪些主动读取能成为候选；没有 `auto` 模式与规则，指派工单只会被记录为 `would_accept`，不会真的开工——这是「先配置、后放权」的安全顺序。
+
+## 五、DevFlow 的深度移植（v0.3.0）
+
+DevFlow 的 86 个宿主资产（7 个角色定义、12 个命令、9 条规则、状态机模板）是 Claude Code 宿主的格式，不能直接放进 DSH。本仓库把它们**移植成 dsh-superagent 的内置技能** `dsh-superagent-devflow`（`skills/dsh-superagent-devflow/SKILL.md`），随 bundle 分发，主 Session 与每个 worker Session 都会注册它：
+
+- **状态机映射**：`workflow-state.json` 的两本账由 Store 的 SQLite 持久化与 Ticket 自有状态承载（engine 已实现），技能里写的是人在会话里要遵守的阶段纪律；`queue.json` 的九态对应工单的报告状态机（progress/waiting/ready/blocked/failed/dropped）与 ended 结果。
+- **阶段纪律**：8 阶段逐条映射为可执行规则——恢复时先核对现场、部署验证必须到最终 200、跳转不算成功、同一问题两次澄清后置 failed 等。
+- **L1～L4 完成标准**：ready 报告的 summary 必须写全证据（构建/测试结果、部署目标、URL 与 HTTP/业务码、遗留风险）——「本地 build ≠ 已发版」写进了技能。
+- **角色映射**：devflow-leader → 主 Session（调度不写码）、developer/code-reviewer/test-engineer → worker（自审后报告 ready）、白名单并行 → 工单并发 + depends_on 有序拆单。
+- **三道边界契约**：进场转译 = 评估 + 规则；运行裁决 = 策略版本 + 报告状态机；出场收口 = 来源的完成评论与状态回写（Jira 的 `doneTransition`，GitHub 的 PR 合并通知）。
+
+**尚未硬编码的门**：CODE-REVIEW 的第二轮评审 Session（评审人 worker 通过后才允许 ready）仍是提示词与仓库规程层面的约定，不是引擎强制。要硬门，给仓库的 AGENTS.md/规程写明「ready 报告前必须有评审结论」，或等后续版本把评审 pass 做成 executor 配置。
+
+## 六、GitHub 的主动抓单（v0.3.0）
+
+没有 Jira 实例时，同一套「指派即候选」机制在 GitHub 上直接可用：**Sources → GitHub → 读取指派给智能体的工单**（`watchAssigned`）打开后，每轮通过 search API 读取本仓库里指派给智能体账号且未关闭的 Issue，作为主动候选交给评估——策略接收表多出一行「指派给智能体」，把它设为 `inferred`、评估模式设为 `auto`、配一条「指派给我的工单按明确请求处理」的规则即可。共享账号自派且以 @ 开头的工单同样进入候选（自我请求路径不变）。完整闭环：接单答复（accept 的 acknowledgement）作为评论发到 Issue 上，即 GitHub 侧的认领评论；完成评论与合并通知由 `endNotice` 送达工单会话，复测评论经订阅扇出回到 worker。
+
+推荐配置顺序：先开 `watchAssigned` 并把接收表设为 `inferred`、评估保持 `observe` 跑一天看研判质量，再切 `auto` 放权。

@@ -615,6 +615,7 @@ declare const GithubConfigSchema: z.ZodObject<{
   observePulls: z.ZodDefault<z.ZodBoolean>;
   observeComments: z.ZodDefault<z.ZodBoolean>;
   observeCi: z.ZodDefault<z.ZodBoolean>;
+  watchAssigned: z.ZodDefault<z.ZodBoolean>;
   autoMerge: z.ZodDefault<z.ZodBoolean>;
   autoMergePaths: z.ZodDefault<z.ZodString>;
   autoMergeMaxFiles: z.ZodDefault<z.ZodNumber>;
